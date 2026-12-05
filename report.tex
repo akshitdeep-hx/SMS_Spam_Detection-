@@ -1,0 +1,201 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,booktabs,graphicx,xcolor,hyperref,url,tikz,pgfplots,float}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric}
+\pgfplotsset{compat=1.18}
+\hypersetup{colorlinks=true,linkcolor=blue,urlcolor=blue,citecolor=blue}
+
+\title{Bayesian Algorithms: An Interactive Naive Bayes Classifier for SMS Spam Detection}
+\author{YOUR NAME \\ Roll No.: YOUR ROLL NUMBER \\ Applied Machine Learning}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This project studies Bayesian classification through the Naive Bayes classifier and implements an interactive SMS spam detector using Multinomial Naive Bayes. The system converts text messages into word-count features, estimates class priors and class-conditional word likelihoods, applies Laplace smoothing, and predicts the class with the largest posterior probability. A Streamlit application visualizes the process step by step and lets a user change an SMS message and observe how the posterior probabilities change. The final experiment uses the SMS Spam Collection dataset distributed on Kaggle, containing 5,574 English SMS messages labelled as ham or spam \cite{kaggle_sms}.
+\end{abstract}
+
+\section{Introduction}
+Bayesian learning provides a principled way to update the probability of a hypothesis after observing evidence. In supervised classification, the hypothesis is a class label and the evidence is the feature vector. Naive Bayes is a family of probabilistic classifiers that applies Bayes' theorem together with a simplifying conditional-independence assumption. Despite this ``naive'' assumption, it is efficient and often effective for high-dimensional text classification tasks such as spam filtering and document categorization \cite{gfg_nb}.
+
+The goal of this project is twofold: (1) explain the intuition and mathematics of Naive Bayes, and (2) demonstrate the complete classification process interactively using an SMS spam-detection application.
+
+\section{Intuition}
+Suppose an SMS contains words such as \emph{free}, \emph{winner}, and \emph{prize}. If these words occur much more frequently in spam messages than in legitimate messages, observing them should increase our belief that the new SMS is spam. Naive Bayes formalizes this idea by starting with a \textbf{prior} probability for each class, multiplying it by the \textbf{likelihood} of the observed features under that class, and obtaining a \textbf{posterior} probability.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[node distance=1.4cm, every node/.style={font=\small}, box/.style={draw,rounded corners,minimum width=3.1cm,minimum height=0.8cm,align=center}, >=Latex]
+\node[box] (prior) {Prior $P(C)$\\How common is spam?};
+\node[box,right=of prior] (evidence) {Evidence $x$\\Words in the SMS};
+\node[box,below=of prior,xshift=2.3cm] (like) {Likelihood $P(x\mid C)$\\How likely are these words?};
+\node[box,below=of like] (post) {Posterior $P(C\mid x)$\\Updated class probability};
+\draw[->] (prior) -- (like);
+\draw[->] (evidence) -- (like);
+\draw[->] (like) -- (post);
+\end{tikzpicture}
+\caption{Bayesian updating for SMS classification (self-made TikZ diagram).}
+\label{fig:bayesflow}
+\end{figure}
+
+Figure~\ref{fig:bayesflow} shows the central idea: evidence changes the prior belief into a posterior belief.
+
+\section{Mathematical Formulation}
+Bayes' theorem for a class $C$ and feature vector $X$ is
+\begin{equation}
+P(C\mid X)=\frac{P(X\mid C)P(C)}{P(X)}.
+\end{equation}
+For classification, $P(X)$ is identical for all candidate classes, so the decision can be made using
+\begin{equation}
+\hat C=\arg\max_C P(C)P(X\mid C).
+\end{equation}
+Naive Bayes assumes that the features are conditionally independent given the class:
+\begin{equation}
+P(X\mid C)=\prod_{i=1}^{n}P(x_i\mid C).
+\end{equation}
+Therefore,
+\begin{equation}
+\hat C=\arg\max_C P(C)\prod_{i=1}^{n}P(x_i\mid C).
+\end{equation}
+For text represented by token counts, Multinomial Naive Bayes is appropriate. With Laplace smoothing parameter $\alpha$, the probability of token $w$ in class $C$ is
+\begin{equation}
+P(w\mid C)=\frac{N_{w,C}+\alpha}{N_C+\alpha |V|},
+\end{equation}
+where $N_{w,C}$ is the count of token $w$ in class $C$, $N_C$ is the total token count in class $C$, and $|V|$ is vocabulary size. Smoothing prevents unseen words from forcing the entire product to zero.
+
+\section{Algorithm / Procedure}
+The implemented procedure is:
+\begin{enumerate}
+\item Load labelled SMS data and remove missing/duplicate records.
+\item Normalize text and split the data into training and test sets.
+\item Use \texttt{CountVectorizer} to convert messages into word-count vectors.
+\item Estimate class priors $P(C)$ from training labels.
+\item Estimate smoothed word likelihoods $P(w\mid C)$.
+\item For a new message, sum log-prior and token log-likelihood contributions for each class.
+\item Normalize scores to posterior probabilities and choose the largest posterior.
+\item Evaluate on unseen test data using accuracy, precision, recall, F1-score, and a confusion matrix.
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[node distance=0.85cm, every node/.style={font=\small}, box/.style={draw,rounded corners,minimum width=5.3cm,minimum height=0.65cm,align=center}, >=Latex]
+\node[box] (a) {Labelled SMS: ham / spam};
+\node[box,below=of a] (b) {Clean text and train--test split};
+\node[box,below=of b] (c) {CountVectorizer: text $\rightarrow$ token counts};
+\node[box,below=of c] (d) {Train Multinomial Naive Bayes};
+\node[box,below=of d] (e) {Compute priors + smoothed likelihoods};
+\node[box,below=of e] (f) {Posterior probabilities for new SMS};
+\node[box,below=of f] (g) {Predict HAM or SPAM};
+\foreach \x/\y in {a/b,b/c,c/d,d/e,e/f,f/g}{\draw[->] (\x) -- (\y);}
+\end{tikzpicture}
+\caption{End-to-end Naive Bayes classification pipeline (self-made TikZ diagram).}
+\label{fig:pipeline}
+\end{figure}
+
+\section{Fully Worked Example}
+Consider a tiny training corpus with two classes. Assume the spam class contains 20 total token occurrences and the ham class contains 20. Let the vocabulary contain $|V|=10$ unique tokens and use $\alpha=1$. Suppose the token counts are:
+
+\begin{center}
+\begin{tabular}{lcc}
+\toprule
+Token & Spam count & Ham count\\
+\midrule
+free & 4 & 0\\
+prize & 3 & 0\\
+meeting & 0 & 3\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+If the training set contains equal numbers of spam and ham messages, then $P(Spam)=P(Ham)=0.5$. For the new message ``free prize'', Laplace-smoothed likelihoods are
+\begin{align}
+P(free\mid Spam)&=\frac{4+1}{20+10}=\frac{5}{30}, &
+P(prize\mid Spam)&=\frac{3+1}{30}=\frac{4}{30},\\
+P(free\mid Ham)&=\frac{0+1}{30}=\frac{1}{30}, &
+P(prize\mid Ham)&=\frac{0+1}{30}=\frac{1}{30}.
+\end{align}
+The unnormalized class scores are
+\begin{align}
+Score(Spam)&=0.5\times\frac{5}{30}\times\frac{4}{30}=0.01111,\\
+Score(Ham)&=0.5\times\frac{1}{30}\times\frac{1}{30}=0.000556.
+\end{align}
+After normalization,
+\begin{align}
+P(Spam\mid X)&\approx 0.9524, & P(Ham\mid X)&\approx 0.0476.
+\end{align}
+Thus the classifier predicts \textbf{Spam}. This example demonstrates how multiple pieces of token evidence combine with the prior.
+
+\section{Dataset and Experimental Setup}
+The final experiment uses the Kaggle SMS Spam Collection, which contains 5,574 English SMS messages labelled as legitimate (ham) or spam \cite{kaggle_sms}. The Streamlit implementation accepts Kaggle's \texttt{v1}/\texttt{v2} columns and also contains a small original sample dataset for demonstration when the Kaggle CSV has not yet been added.
+
+The dataset is split into training and test sets with a fixed random seed. Text is converted to token counts, and a Multinomial Naive Bayes model is trained with configurable Laplace smoothing. The application reports accuracy, spam precision, spam recall, F1-score, and the confusion matrix.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+    ybar, width=0.78\linewidth, height=5.2cm,
+    ylabel={Relative association}, symbolic x coords={free,prize,meeting,class},
+    xtick=data, ymin=0, ymax=1.05, legend style={at={(0.5,-0.22)},anchor=north,legend columns=2},
+    title={Illustrative token association with classes}]
+\addplot coordinates {(free,0.90) (prize,0.82) (meeting,0.08) (class,0.12)};
+\addplot coordinates {(free,0.10) (prize,0.12) (meeting,0.88) (class,0.76)};
+\legend{Spam,Ham}
+\end{axis}
+\end{tikzpicture}
+\caption{Illustrative class-token association used to explain likelihood evidence (self-made PGFPlots figure; not an experimental result).}
+\label{fig:tokens}
+\end{figure}
+
+Figure~\ref{fig:tokens} illustrates why words strongly associated with one class can shift the posterior. The actual learned probabilities are shown interactively by the software.
+
+\section{Analysis: Complexity, Strengths and Limitations}
+Let $D$ be the number of training documents, $T$ the total number of observed token occurrences, $V$ the vocabulary size, and $K$ the number of classes. Building the bag-of-words representation is approximately $O(T)$. Training Multinomial Naive Bayes is also approximately linear in the number of non-zero feature counts, because the algorithm mainly accumulates class and token counts. Prediction for one sparse document is approximately $O(Km)$ where $m$ is the number of non-zero tokens in that document.
+
+\textbf{Strengths:} Naive Bayes is simple, fast, memory-efficient, interpretable at the probability level, and effective for high-dimensional sparse text. It can work well with relatively limited training data \cite{gfg_nb}.
+
+\textbf{Limitations:} The conditional-independence assumption is often unrealistic because words and features can be correlated. The model is sensitive to the feature representation, and unseen events require smoothing. Probabilities can also be poorly calibrated even when classification accuracy is good.
+
+\section{Applications}
+Common applications include spam filtering, sentiment analysis, document/topic classification, simple medical decision support, and other classification problems where probabilistic evidence can be estimated efficiently \cite{gfg_nb}.
+
+\section{Interactive Streamlit Demonstration}
+The software was built in Python using Streamlit, pandas, scikit-learn, NumPy, and Matplotlib. It is designed to satisfy the assignment requirement that the topic be shown step by step on real or sample data and that the viewer be able to change an input.
+
+\textbf{GitHub repository:} \url{PASTE_YOUR_GITHUB_REPOSITORY_URL_HERE}\\
+\textbf{Live Streamlit app:} \url{PASTE_YOUR_STREAMLIT_APP_URL_HERE}
+
+The app displays five stages: (1) labelled data, (2) word-count features, (3) priors and likelihoods, (4) test-set evaluation, and (5) an interactive prediction. A user can type a new SMS and immediately see class posterior probabilities and token-by-token evidence.
+
+\subsection*{How to run}
+Clone the GitHub repository, install packages with \texttt{pip install -r requirements.txt}, and execute \texttt{streamlit run streamlit\_app.py}. For the final dataset, place Kaggle's \texttt{spam.csv} inside the \texttt{data/} folder.
+
+\subsection*{Key frames / screenshots}
+Before submission, take 3--4 screenshots from the deployed app and save them in the \texttt{screenshots/} folder. Suggested frames are: dataset/class distribution, learned priors and token counts, confusion matrix/metrics, and interactive posterior prediction. Insert them below using the provided pattern.
+
+% Uncomment after adding screenshots.
+% \begin{figure}[H]\centering
+% \includegraphics[width=.8\linewidth]{screenshots/frame1.png}
+% \caption{Frame 1: dataset inspection and class distribution.}\end{figure}
+% \begin{figure}[H]\centering
+% \includegraphics[width=.8\linewidth]{screenshots/frame2.png}
+% \caption{Frame 2: learned priors and likelihood evidence.}\end{figure}
+% \begin{figure}[H]\centering
+% \includegraphics[width=.8\linewidth]{screenshots/frame3.png}
+% \caption{Frame 3: test-set evaluation and confusion matrix.}\end{figure}
+% \begin{figure}[H]\centering
+% \includegraphics[width=.8\linewidth]{screenshots/frame4.png}
+% \caption{Frame 4: interactive posterior prediction for a user-entered SMS.}\end{figure}
+
+\section{Conclusion}
+This project demonstrates how Bayesian reasoning becomes a practical classifier. Multinomial Naive Bayes estimates class priors and token likelihoods, combines them under the conditional-independence assumption, and selects the class with the greatest posterior probability. The SMS spam application makes these normally hidden calculations visible, allowing the user to connect the mathematical formulation with model behavior on text data. Its simplicity and computational efficiency make Naive Bayes a useful baseline for text classification, while its independence assumption remains its main conceptual limitation.
+
+\begin{thebibliography}{9}
+\bibitem{almeida2011sms} T. A. Almeida, J. M. G\'omez Hidalgo, and A. Yamakami, ``Contributions to the Study of SMS Spam Filtering: New Collection and Results,'' DOCENG, 2011.
+\bibitem{kaggle_sms} UCI Machine Learning, ``SMS Spam Collection Dataset,'' Kaggle. \url{https://www.kaggle.com/datasets/uciml/sms-spam-collection-dataset}. Accessed 5 Dec. 2026.
+\bibitem{gfg_nb} GeeksforGeeks, ``Naive Bayes Classifiers.'' \url{https://www.geeksforgeeks.org/machine-learning/naive-bayes-classifiers/}. Accessed 5 Dec. 2026.
+\bibitem{streamlit_deploy} Streamlit, ``Deploy your app on Community Cloud.'' \url{https://docs.streamlit.io/deploy/streamlit-community-cloud/deploy-your-app/deploy}. Accessed 5 Dec. 2026.
+\bibitem{sklearn_nb} scikit-learn developers, ``Naive Bayes.'' \url{https://scikit-learn.org/stable/modules/naive_bayes.html}. Accessed 5 Dec. 2026.
+\end{thebibliography}
+\end{document}
